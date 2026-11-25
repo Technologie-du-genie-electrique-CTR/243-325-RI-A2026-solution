@@ -1,13 +1,35 @@
-/*
- * application.h
+/**************************************************************************************************/
+/**
+ * @file       application.h
+ * @date       2026-09-04
+ * @author     Simon Boucher
  *
- *  Created on: Nov 14, 2025
- *      Author: simon
- */
+ * @brief
+ * .
+ *
+ * @note
+ *
+ * @copyright
+ * Copyright © Simon Boucher \n
+ * Redistribution and use in source and binary forms, with or without modification, are permitted
+ * provided that the following conditions are met:
+ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions
+ *    and the following disclaimer.
+ * 2. Neither the name of the author or his organization may be used to endorse or promote products derived from this
+ *    software without specific prior written permission.
+ * .
+ * THIS SOFTWARE IS PROVIDED `AS IS'' AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ * FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE C2T3 BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+ * TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ **************************************************************************************************/
 
 #ifndef INC_APPLICATION_H_
 #define INC_APPLICATION_H_
-
 
 /*==================================================================================================
  = INCLUDE FILES
@@ -17,47 +39,58 @@
 
 /* Library header files */
 #include "stm32f4xx_hal.h"
-#include "stm32f4xx_hal_def.h"
+#include "custom_types.h"
 
 /* Application header files */
-#include "main.h"
+
 
 /*==================================================================================================
  = DEFINITIONS
  =================================================================================================*/
 
-#define ADC_DIGITAL_MAX 3500
-#define ADC_DIGITAL_MIN 0
-#define ADC_ANALOG_MAX  2800  //mV
-#define ADC_ANALOG_MIN  0     //mV
 
-#define VOLTAGE_STRING_SIZE 16+1
-
-typedef enum bool
-{
-  FALSE = 0,
-  TRUE
-} bool_t;
-
+/*==============================================================================
+ = TYPE DEFINITIONS
+ =============================================================================*/
 
 /**
  * @brief
- * HAL internal descriptor of a UART instance.
+ * Structure de configuration de l'application.
+ */
+typedef struct app_config
+{
+  gpio_t la_a3;
+  gpio_t la_a4;
+  gpio_t la_a5;
+  gpio_t button_s4;
+  gpio_t led_blue;
+  TIM_HandleTypeDef *h_tim;
+  ADC_HandleTypeDef *h_adc;
+  I2C_HandleTypeDef *h_i2c;
+} app_config_t;
+
+/**
+ * @brief
+ * Structure du descripteur interne à l'application.
  */
 typedef struct app_descriptor
 {
-  I2C_HandleTypeDef   *h_i2c;   /**< I2C driver layer handle. */
-  ADC_HandleTypeDef   *h_adc;
-  TIM_HandleTypeDef   *h_tim;
-  uint32_t            voltage;
-  char                voltage_str[VOLTAGE_STRING_SIZE];
-  volatile bool_t     b_voltage_flag;
+  gpio_t la_a3;
+  gpio_t la_a4;
+  gpio_t la_a5;
+  gpio_t button_s4;
+  gpio_t led_blue;
+  TIM_HandleTypeDef *h_tim;
+  ADC_HandleTypeDef *h_adc;
+  I2C_HandleTypeDef *h_i2c;
+  char lcd_row_table[LCD_ROW_QTY][LCD_ROW_CHAR_QTY];
+  uint32_t voltage;
+  volatile bool_t b_adc_evt_flag;
 } app_descriptor_t;
-
 
 /**
  * @brief
- * HAL handle of a UART instance.
+ * Type pointeur de descripteur (handle) de l'application.
  */
 typedef app_descriptor_t* app_handle_t;
 
@@ -74,27 +107,28 @@ typedef app_descriptor_t* app_handle_t;
  * @brief
  * Application initialization function.
  *
- * @param [in,out] none
+ * @param [in] p_conf
+ * Pointer to configuration structure
  *
  * @return
- * Application handle
+ * none
  *
  **************************************************************************************************/
-app_handle_t app_init (void);
+void app_init (app_config_t *p_conf);
 
 /**************************************************************************************************/
 /**
  * @brief
  * Application main processing function.
  *
- * @param [in,out] h
- * Application handle
+ * @param [in,out]
+ * none
  *
  * @return
  * none
  *
  **************************************************************************************************/
-void app_process_loop (app_handle_t h);
+void app_process_loop (void);
 
 
 #endif /* INC_APPLICATION_H_ */
