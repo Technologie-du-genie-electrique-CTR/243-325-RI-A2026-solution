@@ -57,6 +57,18 @@
 
 /**
  * @brief
+ * .
+ */
+typedef enum
+{
+  MOTOR_STOPPED = 0,
+  MOTOR_STARTED,
+  MOTOR_RUNNING
+}
+motor_state_t;
+
+/**
+ * @brief
  * Structure de configuration de l'application.
  */
 typedef struct app_config
@@ -65,8 +77,9 @@ typedef struct app_config
   gpio_t la_a4;
   gpio_t la_a5;
   gpio_t motor_in2;
-  TIM_HandleTypeDef *h_tim;
+  TIM_HandleTypeDef *h_tim_adc;
   TIM_HandleTypeDef *h_pwm;
+  TIM_HandleTypeDef *h_tim_mot;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
   CAN_HandleTypeDef *h_can;
@@ -75,7 +88,7 @@ typedef struct app_config
 
 /**
  * @brief
- * Structure pour la réception du message CAN.
+ * .
  */
 typedef struct
 {
@@ -103,8 +116,9 @@ typedef struct app_descriptor
   gpio_t la_a4;
   gpio_t la_a5;
   gpio_t motor_in2;
-  TIM_HandleTypeDef *h_tim;
+  TIM_HandleTypeDef *h_tim_adc;
   TIM_HandleTypeDef *h_pwm;
+  TIM_HandleTypeDef *h_tim_mot;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
   CAN_HandleTypeDef *h_can;
@@ -114,8 +128,10 @@ typedef struct app_descriptor
   adc_t adc;
   can_rx_t can_rx;
   char lcd_row_table[LCD_ROW_QTY][LCD_ROW_CHAR_QTY];
+  volatile motor_state_t motor_state;
   volatile bool_t b_adc_evt_flag;
   volatile bool_t b_display_evt_flag;
+  volatile bool_t b_motor_evt_flag;
 } app_descriptor_t;
 
 /**

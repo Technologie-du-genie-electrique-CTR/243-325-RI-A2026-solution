@@ -52,12 +52,16 @@
 #define ADC_MAX    4095
 
 #define TEMPERATURE_MIN   20
+#define TEMPERATURE_TRIG  90
 #define TEMPERATURE_MAX   120
 
 #define DUTY_CYCLE_MIN    0
-#define DUTY_CYCLE_STEP   20
-#define DUTY_CYCLE_MAX    100
-#define DUTY_CYCLE_ORIGIN DUTY_CYCLE_MIN
+#define DUTY_CYCLE_STOP   0
+#define DUTY_CYCLE_IDLE   45
+#define DUTY_CYCLE_START  60
+#define DUTY_CYCLE_MAX    65
+
+#define START_MOTOR_DELAY 500
 
 #define LOGIC_ANALYSER_PIN_OUTPUT(PIN_MEMBER, PIN_STATE) HAL_GPIO_WritePin(gh_app->PIN_MEMBER.port, gh_app->PIN_MEMBER.pin, PIN_STATE)
 
@@ -92,6 +96,7 @@ static app_handle_t gh_app;
 void app_lcd_init (app_handle_t h);
 void app_lcd_process (app_handle_t h);
 void process_temperature (app_handle_t h);
+void process_motor (app_handle_t h);
 void display_console (app_handle_t h);
 void display_lcd (app_handle_t h);
 void app_can_init (app_handle_t h);
@@ -99,8 +104,6 @@ void app_can_tx (app_handle_t h);
 uint16_t calculate_average_16 (uint16_t *p_data, size_t size);
 uint32_t calculate_average_32 (uint32_t *p_data, size_t size);
 uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max);
-uint16_t calculate_pwm_register_value (uint16_t duty_cycle, uint16_t step, uint16_t min, uint16_t max);
-void process_motor (app_handle_t h);
 
 /*==============================================================================
  = PUBLIC FUNCTIONS
@@ -124,8 +127,9 @@ void app_init (app_config_t *p_conf)
   gh_app->la_a4       = p_conf->la_a4;
   gh_app->la_a5       = p_conf->la_a5;
   gh_app->motor_in2   = p_conf->motor_in2;
-  gh_app->h_tim       = p_conf->h_tim;
+  gh_app->h_tim_adc   = p_conf->h_tim_adc;
   gh_app->h_pwm       = p_conf->h_pwm;
+  gh_app->h_tim_mot   = p_conf->h_tim_mot;
   gh_app->h_adc       = p_conf->h_adc;
   gh_app->h_i2c       = p_conf->h_i2c;
   gh_app->h_can       = p_conf->h_can;
@@ -154,7 +158,7 @@ void app_process_loop (void)
     fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
   }
   HAL_ADC_Start_DMA(gh_app->h_adc, (uint32_t*)gh_app->adc.sample, ADC_SAMPLE_QTY);
-  HAL_TIM_Base_Start(gh_app->h_tim);
+  HAL_TIM_Base_Start(gh_app->h_tim_adc);
   HAL_TIM_PWM_Start(gh_app->h_pwm, gh_app->pwm_ch);
 
   while(1)
@@ -175,8 +179,17 @@ void app_process_loop (void)
       static int msg_qty = 0;
       HAL_CAN_GetRxMessage(gh_app->h_can, CAN_RX_FIFO0, &gh_app->can_rx.header, gh_app->can_rx.data);
 
+      gh_app->b_motor_evt_flag = TRUE;
+
       printf("\033[%d;1H", CONSOLE_LINE_CAN_CONFIG_FILTER_ERR);  //Positionne le curseur à la ligne 3, colonne 1
       printf("Quantité de message reçu: %04X", ++msg_qty);
+    }
+
+    if (gh_app->b_motor_evt_flag)
+    {
+      gh_app->b_motor_evt_flag = FALSE;
+
+      process_motor(gh_app);
     }
 
     if (gh_app->b_display_evt_flag)
@@ -222,15 +235,44 @@ void process_temperature (app_handle_t h)
 {
   h->adc.average = calculate_average_16(h->adc.sample, ADC_SAMPLE_QTY);
   gh_app->temperature = map(h->adc.average, ADC_MIN, ADC_MAX, TEMPERATURE_MIN, TEMPERATURE_MAX);
-
-  //temporaire
-  h->duty_cycle = (uint16_t) map(h->adc.average, ADC_MIN, ADC_MAX, DUTY_CYCLE_MIN, DUTY_CYCLE_MAX);
-  __HAL_TIM_SET_COMPARE(h->h_pwm, h->pwm_ch, h->duty_cycle);
 }
 
 void process_motor (app_handle_t h)
 {
+  switch (h->motor_state)
+  {
+  case MOTOR_STOPPED:
+    if (TEMPERATURE_TRIG <= h->temperature)
+    {
+      h->motor_state = MOTOR_STARTED;
+      h->duty_cycle = DUTY_CYCLE_START;
+      HAL_TIM_Base_Start_IT(h->h_tim_mot);
+    }
+    else
+    {
+      h->duty_cycle = DUTY_CYCLE_STOP;
+    }
+    break;
+  case MOTOR_STARTED:
+    h->duty_cycle = DUTY_CYCLE_START;
+    break;
+  case MOTOR_RUNNING:
+    if (TEMPERATURE_TRIG > h->temperature)
+    {
+      h->motor_state = MOTOR_STOPPED;
+    }
+    else
+    {
+      h->duty_cycle = (uint16_t) map(h->temperature, TEMPERATURE_TRIG, TEMPERATURE_MAX, DUTY_CYCLE_IDLE, DUTY_CYCLE_MAX);
+    }
+    break;
+  default:
+    h->motor_state = MOTOR_STOPPED;
+    h->duty_cycle  = DUTY_CYCLE_STOP;
+    break;
+  }
 
+  __HAL_TIM_SET_COMPARE(h->h_pwm, h->pwm_ch, h->duty_cycle);
 }
 
 void display_console (app_handle_t h)
@@ -248,7 +290,7 @@ void display_console (app_handle_t h)
 
 void display_lcd (app_handle_t h)
 {
-  snprintf(h->lcd_row_table[LCD_ROW_1], LCD_ROW_CHAR_QTY, "Temperature%4uD", (unsigned int)h->temperature);
+  snprintf(h->lcd_row_table[LCD_ROW_1], LCD_ROW_CHAR_QTY, "Temperature%4uC", (unsigned int)h->temperature);
   set_lcd_cursor(LCD_ROW_1, 0);
   send_lcd_string(h->lcd_row_table[LCD_ROW_1]);
 
@@ -343,20 +385,6 @@ uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uin
   return result;
 }
 
-uint16_t calculate_pwm_register_value (uint16_t duty_cycle, uint16_t step, uint16_t min, uint16_t max)
-{
-  uint16_t max_duty_cycle = max + step;
-
-  duty_cycle += step;
-
-  if (duty_cycle < min || duty_cycle >= max_duty_cycle)
-  {
-    duty_cycle = min;
-  }
-
-  return duty_cycle;
-}
-
 /*==============================================================================
  = CALLBACKS
  =============================================================================*/
@@ -369,4 +397,14 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
     gh_app->b_adc_evt_flag = TRUE;
   }
   HAL_GPIO_WritePin(LA_A3_GPIO_Port, LA_A3_Pin, GPIO_PIN_RESET);
+}
+
+void HAL_TIM_PeriodElapsedCallback (TIM_HandleTypeDef *htim)
+{
+  if (htim == gh_app->h_tim_mot)
+  {
+    gh_app->motor_state = MOTOR_RUNNING;
+    gh_app->b_motor_evt_flag = TRUE;
+    HAL_TIM_Base_Stop_IT(gh_app->h_tim_mot);
+  }
 }

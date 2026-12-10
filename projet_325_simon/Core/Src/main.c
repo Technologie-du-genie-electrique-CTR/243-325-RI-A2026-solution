@@ -101,6 +101,7 @@ int main(void)
   MX_I2C1_Init();
   MX_CAN1_Init();
   MX_TIM3_Init();
+  MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
@@ -116,8 +117,9 @@ int main(void)
   app_config_t config;
   config.h_adc = &hadc1;
   config.h_i2c = &hi2c1;
-  config.h_tim = &htim2;
+  config.h_tim_adc = &htim2;
   config.h_pwm = &htim3;
+  config.h_tim_mot = &htim4;
   config.h_can = &hcan1;
   config.pwm_ch = TIM_CHANNEL_2;
   config.la_a3.port     = LA_A3_GPIO_Port;
