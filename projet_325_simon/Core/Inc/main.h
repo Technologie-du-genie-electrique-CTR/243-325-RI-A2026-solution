@@ -71,12 +71,23 @@ void Error_Handler(void);
 #define LA_A3_GPIO_Port GPIOB
 #define MOTOR_IN1_Pin GPIO_PIN_7
 #define MOTOR_IN1_GPIO_Port GPIOC
+#define BUZZER_Pin GPIO_PIN_8
+#define BUZZER_GPIO_Port GPIOA
+#define OBSTACLE_DETECTOR_Pin GPIO_PIN_10
+#define OBSTACLE_DETECTOR_GPIO_Port GPIOA
+#define OBSTACLE_DETECTOR_EXTI_IRQn EXTI15_10_IRQn
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14
 #define TCK_GPIO_Port GPIOA
 #define SWO_Pin GPIO_PIN_3
 #define SWO_GPIO_Port GPIOB
+#define BUTTON_S4_Pin GPIO_PIN_4
+#define BUTTON_S4_GPIO_Port GPIOB
+#define BUTTON_S4_EXTI_IRQn EXTI4_IRQn
+#define BUTTON_S3_Pin GPIO_PIN_5
+#define BUTTON_S3_GPIO_Port GPIOB
+#define BUTTON_S3_EXTI_IRQn EXTI9_5_IRQn
 #define MOTOR_IN2_Pin GPIO_PIN_6
 #define MOTOR_IN2_GPIO_Port GPIOB
 

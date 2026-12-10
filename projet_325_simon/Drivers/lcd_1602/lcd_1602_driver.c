@@ -124,3 +124,21 @@ void clear_lcd(void)
 	send_lcd_command(0x01);
 	HAL_Delay(2);
 }
+
+/**
+ *  @brief Turns LCD backlight on
+ */
+void turn_lcd_backlight_on (void)
+{
+  send_lcd_command(0x0C); // Display on. Cursor and blink off
+  HAL_Delay(5);
+}
+
+/**
+ *  @brief Turns LCD backlight off
+ */
+void turn_lcd_backlight_off (void)
+{
+  send_lcd_command(0x08); // Display, cursor and blink, off
+  HAL_Delay(5);
+}

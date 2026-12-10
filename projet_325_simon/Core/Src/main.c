@@ -102,6 +102,7 @@ int main(void)
   MX_CAN1_Init();
   MX_TIM3_Init();
   MX_TIM4_Init();
+  MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
@@ -117,11 +118,13 @@ int main(void)
   app_config_t config;
   config.h_adc = &hadc1;
   config.h_i2c = &hi2c1;
+  config.h_buzzer = &htim1;
   config.h_tim_adc = &htim2;
   config.h_pwm = &htim3;
   config.h_tim_mot = &htim4;
   config.h_can = &hcan1;
   config.pwm_ch = TIM_CHANNEL_2;
+  config.buzzer_ch = TIM_CHANNEL_1;
   config.la_a3.port     = LA_A3_GPIO_Port;
   config.la_a3.pin      = LA_A3_Pin;
   config.la_a3.state    = GPIO_PIN_RESET;
@@ -134,6 +137,18 @@ int main(void)
   config.motor_in2.port = MOTOR_IN2_GPIO_Port;
   config.motor_in2.pin  = MOTOR_IN2_Pin;
   config.motor_in2.state= GPIO_PIN_RESET;
+  config.button_s3.port = BUTTON_S3_GPIO_Port;
+  config.button_s3.pin  = BUTTON_S3_Pin;
+  config.button_s3.state= GPIO_PIN_RESET;
+  config.button_s4.port = BUTTON_S4_GPIO_Port;
+  config.button_s4.pin  = BUTTON_S4_Pin;
+  config.button_s4.state= GPIO_PIN_RESET;
+  config.detector.port  = OBSTACLE_DETECTOR_GPIO_Port;
+  config.detector.pin   = OBSTACLE_DETECTOR_Pin;
+  config.detector.state = GPIO_PIN_RESET;
+  config.led_blue.port  = GPIOA;
+  config.led_blue.pin   = GPIO_PIN_5;
+  config.led_blue.state = GPIO_PIN_RESET;
 
   app_init(&config);
   app_process_loop();

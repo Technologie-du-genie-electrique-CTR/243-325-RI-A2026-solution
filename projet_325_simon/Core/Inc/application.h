@@ -77,13 +77,19 @@ typedef struct app_config
   gpio_t la_a4;
   gpio_t la_a5;
   gpio_t motor_in2;
+  gpio_t button_s4;
+  gpio_t button_s3;
+  gpio_t led_blue;
+  gpio_t detector;
   TIM_HandleTypeDef *h_tim_adc;
   TIM_HandleTypeDef *h_pwm;
   TIM_HandleTypeDef *h_tim_mot;
+  TIM_HandleTypeDef *h_buzzer;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
   CAN_HandleTypeDef *h_can;
   uint32_t pwm_ch;
+  uint32_t buzzer_ch;
 } app_config_t;
 
 /**
@@ -116,15 +122,22 @@ typedef struct app_descriptor
   gpio_t la_a4;
   gpio_t la_a5;
   gpio_t motor_in2;
+  gpio_t button_s4;
+  gpio_t button_s3;
+  gpio_t led_blue;
+  gpio_t detector;
   TIM_HandleTypeDef *h_tim_adc;
   TIM_HandleTypeDef *h_pwm;
   TIM_HandleTypeDef *h_tim_mot;
+  TIM_HandleTypeDef *h_buzzer;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
   CAN_HandleTypeDef *h_can;
   uint32_t pwm_ch;
+  uint32_t buzzer_ch;
   uint32_t temperature;
   uint16_t duty_cycle;
+  uint16_t buzzer_duty_cycle;
   adc_t adc;
   can_rx_t can_rx;
   char lcd_row_table[LCD_ROW_QTY][LCD_ROW_CHAR_QTY];
@@ -132,6 +145,9 @@ typedef struct app_descriptor
   volatile bool_t b_adc_evt_flag;
   volatile bool_t b_display_evt_flag;
   volatile bool_t b_motor_evt_flag;
+  volatile bool_t b_button_s3_flag;
+  volatile bool_t b_button_s4_flag;
+  volatile bool_t b_detector_flag;
 } app_descriptor_t;
 
 /**

@@ -63,6 +63,9 @@
 
 #define START_MOTOR_DELAY 500
 
+#define BUZZER_INACTIVE_PWM_PULSE 0
+#define BUZZER_ACTIVE_PWM_PULSE   375
+
 #define LOGIC_ANALYSER_PIN_OUTPUT(PIN_MEMBER, PIN_STATE) HAL_GPIO_WritePin(gh_app->PIN_MEMBER.port, gh_app->PIN_MEMBER.pin, PIN_STATE)
 
 /*==============================================================================
@@ -101,6 +104,9 @@ void display_console (app_handle_t h);
 void display_lcd (app_handle_t h);
 void app_can_init (app_handle_t h);
 void app_can_tx (app_handle_t h);
+void start_car (app_handle_t h);
+void stop_car (app_handle_t h);
+void process_detector (app_handle_t h);
 uint16_t calculate_average_16 (uint16_t *p_data, size_t size);
 uint32_t calculate_average_32 (uint32_t *p_data, size_t size);
 uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max);
@@ -127,18 +133,23 @@ void app_init (app_config_t *p_conf)
   gh_app->la_a4       = p_conf->la_a4;
   gh_app->la_a5       = p_conf->la_a5;
   gh_app->motor_in2   = p_conf->motor_in2;
+  gh_app->button_s3   = p_conf->button_s3;
+  gh_app->button_s4   = p_conf->button_s4;
+  gh_app->detector    = p_conf->detector;
+  gh_app->led_blue    = p_conf->led_blue;
   gh_app->h_tim_adc   = p_conf->h_tim_adc;
   gh_app->h_pwm       = p_conf->h_pwm;
   gh_app->h_tim_mot   = p_conf->h_tim_mot;
   gh_app->h_adc       = p_conf->h_adc;
   gh_app->h_i2c       = p_conf->h_i2c;
   gh_app->h_can       = p_conf->h_can;
+  gh_app->h_buzzer    = p_conf->h_buzzer;
   gh_app->pwm_ch      = p_conf->pwm_ch;
+  gh_app->buzzer_ch   = p_conf->buzzer_ch;
 }
 
 void app_process_loop (void)
 {
-  HAL_StatusTypeDef status;
   uint32_t rx_msg_qty;
 
   printf("\033[2J\033[H");  // Clear terminal.
@@ -149,17 +160,6 @@ void app_process_loop (void)
   app_lcd_init(gh_app);
   app_can_init(gh_app);
 
-
-  status = HAL_CAN_Start(gh_app->h_can);
-  if (HAL_OK  != status)
-  {
-    uint32_t err = HAL_CAN_GetError(gh_app->h_can);
-    printf("\033[%d;1HHAL_CAN_Start: 0x%08X", CONSOLE_LINE_CAN_START_ERROR, (unsigned int) err);
-    fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
-  }
-  HAL_ADC_Start_DMA(gh_app->h_adc, (uint32_t*)gh_app->adc.sample, ADC_SAMPLE_QTY);
-  HAL_TIM_Base_Start(gh_app->h_tim_adc);
-  HAL_TIM_PWM_Start(gh_app->h_pwm, gh_app->pwm_ch);
 
   while(1)
   {
@@ -185,6 +185,27 @@ void app_process_loop (void)
       printf("Quantité de message reçu: %04X", ++msg_qty);
     }
 
+    if (gh_app->b_button_s4_flag)
+    {
+      gh_app->b_button_s4_flag = FALSE;
+
+      start_car(gh_app);
+    }
+
+    if (gh_app->b_button_s3_flag)
+    {
+      gh_app->b_button_s3_flag = FALSE;
+
+      stop_car(gh_app);
+    }
+
+    if (gh_app->b_detector_flag)
+    {
+      gh_app->b_detector_flag = FALSE;
+
+      process_detector(gh_app);
+    }
+
     if (gh_app->b_motor_evt_flag)
     {
       gh_app->b_motor_evt_flag = FALSE;
@@ -199,6 +220,10 @@ void app_process_loop (void)
       display_lcd(gh_app);
       display_console(gh_app);
     }
+
+    HAL_SuspendTick();
+    HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+    HAL_ResumeTick();
   }
 }
 
@@ -350,6 +375,69 @@ void app_can_tx (app_handle_t h)
   }
 }
 
+void start_car (app_handle_t h)
+{
+  HAL_StatusTypeDef status;
+
+  HAL_GPIO_WritePin(gh_app->led_blue.port, gh_app->led_blue.pin, LED_ON);
+
+  status = HAL_CAN_Start(gh_app->h_can);
+  if (HAL_OK  != status)
+  {
+    uint32_t err = HAL_CAN_GetError(gh_app->h_can);
+    printf("\033[%d;1HHAL_CAN_Start: 0x%08X", CONSOLE_LINE_CAN_START_ERROR, (unsigned int) err);
+    fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
+  }
+
+  HAL_ADC_Start_DMA(gh_app->h_adc, (uint32_t*)gh_app->adc.sample, ADC_SAMPLE_QTY);
+  HAL_TIM_Base_Start(gh_app->h_tim_adc);
+  HAL_TIM_PWM_Start(gh_app->h_pwm, gh_app->pwm_ch);
+  HAL_TIM_PWM_Start(gh_app->h_buzzer, gh_app->buzzer_ch);
+
+//  turn_lcd_backlight_on();
+}
+
+void stop_car (app_handle_t h)
+{
+  HAL_StatusTypeDef status;
+
+  HAL_GPIO_WritePin(gh_app->led_blue.port, gh_app->led_blue.pin, LED_OFF);
+
+  HAL_TIM_Base_Stop(gh_app->h_tim_adc);
+  HAL_ADC_Stop_DMA(gh_app->h_adc);
+  HAL_TIM_PWM_Stop(gh_app->h_pwm, gh_app->pwm_ch);
+  HAL_TIM_PWM_Stop(gh_app->h_buzzer, gh_app->buzzer_ch);
+
+  status = HAL_CAN_Stop(gh_app->h_can);
+  if (HAL_OK  != status)
+  {
+    uint32_t err = HAL_CAN_GetError(gh_app->h_can);
+    printf("\033[%d;1HHAL_CAN_Stop: 0x%08X", CONSOLE_LINE_CAN_START_ERROR, (unsigned int) err);
+    fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
+  }
+
+  clear_lcd();
+//  turn_lcd_backlight_off();
+
+  gh_app->b_display_evt_flag = FALSE;
+  gh_app->motor_state = MOTOR_STOPPED;
+  gh_app->temperature = TEMPERATURE_MIN;
+  gh_app->b_motor_evt_flag = TRUE;
+}
+
+void process_detector (app_handle_t h)
+{
+  if (HAL_GPIO_ReadPin(gh_app->detector.port, gh_app->detector.pin))
+  {
+    gh_app->buzzer_duty_cycle = BUZZER_ACTIVE_PWM_PULSE;
+  }
+  else
+  {
+    gh_app->buzzer_duty_cycle = BUZZER_INACTIVE_PWM_PULSE;
+  }
+  __HAL_TIM_SET_COMPARE(gh_app->h_buzzer, gh_app->buzzer_ch, gh_app->buzzer_duty_cycle);
+}
+
 uint32_t calculate_average_32 (uint32_t *p_data, size_t size)
 {
   uint32_t average = 0;
@@ -406,5 +494,27 @@ void HAL_TIM_PeriodElapsedCallback (TIM_HandleTypeDef *htim)
     gh_app->motor_state = MOTOR_RUNNING;
     gh_app->b_motor_evt_flag = TRUE;
     HAL_TIM_Base_Stop_IT(gh_app->h_tim_mot);
+  }
+}
+
+void HAL_CAN_RxFIFO0MsgPendingCallback (CAN_HandleTypeDef *h_can)
+{
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == gh_app->button_s3.pin)
+  {
+    gh_app->b_button_s3_flag = TRUE;
+  }
+
+  if (GPIO_Pin == gh_app->button_s4.pin)
+  {
+    gh_app->b_button_s4_flag = TRUE;
+  }
+
+  if (GPIO_Pin == gh_app->detector.pin)
+  {
+    gh_app->b_detector_flag = TRUE;
   }
 }

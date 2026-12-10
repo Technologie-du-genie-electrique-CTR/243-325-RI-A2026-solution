@@ -50,4 +50,14 @@ void set_lcd_cursor(uint8_t row, uint8_t col);
  */
 void clear_lcd(void);
 
+/**
+ *  @brief Turns LCD backlight on
+ */
+void turn_lcd_backlight_on (void);
+
+/**
+ *  @brief Turns LCD backlight off
+ */
+void turn_lcd_backlight_off (void);
+
 #endif /* INC_LCD_1602_DRIVER_H_ */
