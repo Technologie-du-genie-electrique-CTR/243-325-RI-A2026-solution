@@ -48,12 +48,36 @@
 /*==============================================================================
  = DEFINITIONS
  =============================================================================*/
+#define ADC_MIN    0
+#define ADC_MAX    4095
+
+#define TEMPERATURE_MIN   20
+#define TEMPERATURE_MAX   120
+
+#define DUTY_CYCLE_MIN    0
+#define DUTY_CYCLE_STEP   20
+#define DUTY_CYCLE_MAX    100
+#define DUTY_CYCLE_ORIGIN DUTY_CYCLE_MIN
 
 #define LOGIC_ANALYSER_PIN_OUTPUT(PIN_MEMBER, PIN_STATE) HAL_GPIO_WritePin(gh_app->PIN_MEMBER.port, gh_app->PIN_MEMBER.pin, PIN_STATE)
 
 /*==============================================================================
  = TYPE DEFINITIONS
  =============================================================================*/
+typedef enum
+{
+  CONSOLE_LINE_PROJECT = 1,
+  CONSOLE_LINE_SEPARATOR,
+  CONSOLE_LINE_ADC_AVERAGE,
+  CONSOLE_LINE_TEMPERATURE,
+  CONSOLE_LINE_DUTY_CYCLE,
+  CONSOLE_LINE_CAN_MSG,
+  CONSOLE_LINE_CAN_MSG_QTY,
+  CONSOLE_LINE_CAN_START_ERROR,
+  CONSOLE_LINE_CAN_CONFIG_FILTER_ERR,
+  CONSOLE_LINE_CAN_MAILBOX,
+}
+console_line_t;
 
 /*==============================================================================
  = GLOBAL VARIABLES
@@ -67,9 +91,16 @@ static app_handle_t gh_app;
 
 void app_lcd_init (app_handle_t h);
 void app_lcd_process (app_handle_t h);
-void process_temperature_samples (app_handle_t h);
+void process_temperature (app_handle_t h);
 void display_console (app_handle_t h);
 void display_lcd (app_handle_t h);
+void app_can_init (app_handle_t h);
+void app_can_tx (app_handle_t h);
+uint16_t calculate_average_16 (uint16_t *p_data, size_t size);
+uint32_t calculate_average_32 (uint32_t *p_data, size_t size);
+uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max);
+uint16_t calculate_pwm_register_value (uint16_t duty_cycle, uint16_t step, uint16_t min, uint16_t max);
+void process_motor (app_handle_t h);
 
 /*==============================================================================
  = PUBLIC FUNCTIONS
@@ -92,21 +123,39 @@ void app_init (app_config_t *p_conf)
   gh_app->la_a3       = p_conf->la_a3;
   gh_app->la_a4       = p_conf->la_a4;
   gh_app->la_a5       = p_conf->la_a5;
+  gh_app->motor_in2   = p_conf->motor_in2;
   gh_app->h_tim       = p_conf->h_tim;
+  gh_app->h_pwm       = p_conf->h_pwm;
   gh_app->h_adc       = p_conf->h_adc;
   gh_app->h_i2c       = p_conf->h_i2c;
+  gh_app->h_can       = p_conf->h_can;
+  gh_app->pwm_ch      = p_conf->pwm_ch;
 }
 
 void app_process_loop (void)
 {
+  HAL_StatusTypeDef status;
+  uint32_t rx_msg_qty;
+
   printf("\033[2J\033[H");  // Clear terminal.
   fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
   printf("Projet 325\r\n");
+  printf("----------------------------------------\r\n");
 
   app_lcd_init(gh_app);
+  app_can_init(gh_app);
 
-  HAL_ADC_Start_DMA(gh_app->h_adc, (uint32_t*)gh_app->temperature_sensor_sample, TEMPERATURE_SENSOR_SAMPLE_QTY);
+
+  status = HAL_CAN_Start(gh_app->h_can);
+  if (HAL_OK  != status)
+  {
+    uint32_t err = HAL_CAN_GetError(gh_app->h_can);
+    printf("\033[%d;1HHAL_CAN_Start: 0x%08X", CONSOLE_LINE_CAN_START_ERROR, (unsigned int) err);
+    fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
+  }
+  HAL_ADC_Start_DMA(gh_app->h_adc, (uint32_t*)gh_app->adc.sample, ADC_SAMPLE_QTY);
   HAL_TIM_Base_Start(gh_app->h_tim);
+  HAL_TIM_PWM_Start(gh_app->h_pwm, gh_app->pwm_ch);
 
   while(1)
   {
@@ -114,7 +163,26 @@ void app_process_loop (void)
     {
       gh_app->b_adc_evt_flag = FALSE;
 
-      process_temperature_samples(gh_app);
+      process_temperature(gh_app);
+      app_can_tx(gh_app);
+      gh_app->b_display_evt_flag = TRUE;
+    }
+
+    rx_msg_qty = HAL_CAN_GetRxFifoFillLevel(gh_app->h_can, CAN_RX_FIFO0);  //uint32_t RxFifo = CAN_RX_FIFO0 => énumération?
+
+    if (rx_msg_qty)
+    {
+      static int msg_qty = 0;
+      HAL_CAN_GetRxMessage(gh_app->h_can, CAN_RX_FIFO0, &gh_app->can_rx.header, gh_app->can_rx.data);
+
+      printf("\033[%d;1H", CONSOLE_LINE_CAN_CONFIG_FILTER_ERR);  //Positionne le curseur à la ligne 3, colonne 1
+      printf("Quantité de message reçu: %04X", ++msg_qty);
+    }
+
+    if (gh_app->b_display_evt_flag)
+    {
+      gh_app->b_display_evt_flag = FALSE;
+
       display_lcd(gh_app);
       display_console(gh_app);
     }
@@ -150,30 +218,143 @@ void app_lcd_process (app_handle_t h)
   clear_lcd();
 }
 
-void process_temperature_samples (app_handle_t h)
+void process_temperature (app_handle_t h)
 {
-  uint32_t average = 0;
+  h->adc.average = calculate_average_16(h->adc.sample, ADC_SAMPLE_QTY);
+  gh_app->temperature = map(h->adc.average, ADC_MIN, ADC_MAX, TEMPERATURE_MIN, TEMPERATURE_MAX);
 
-  for(int i = 0; i < TEMPERATURE_SENSOR_SAMPLE_QTY; i++)
-  {
-    average += gh_app->temperature_sensor_sample[i];
-  }
+  //temporaire
+  h->duty_cycle = (uint16_t) map(h->adc.average, ADC_MIN, ADC_MAX, DUTY_CYCLE_MIN, DUTY_CYCLE_MAX);
+  __HAL_TIM_SET_COMPARE(h->h_pwm, h->pwm_ch, h->duty_cycle);
+}
 
-  h->temperature = average / 10;
+void process_motor (app_handle_t h)
+{
+
 }
 
 void display_console (app_handle_t h)
 {
-  printf("\rTemperature ADC average: %04u", (unsigned int)h->temperature);
+  printf("\033[%d;1H", CONSOLE_LINE_ADC_AVERAGE);  //Positionne le curseur à la ligne %d, colonne 1
+  printf("ADC average: %4u\n", (unsigned int)h->adc.average);
+  printf("\033[%d;1H", CONSOLE_LINE_TEMPERATURE);  //Positionne le curseur à la ligne %d, colonne 1
+  printf("Temperature: %4u°C\n", (unsigned int)h->temperature);
+  printf("\033[%d;1H", CONSOLE_LINE_DUTY_CYCLE);  //Positionne le curseur à la ligne %d, colonne 1
+  printf("Ra cyclique: %4u%%\n", (unsigned int)h->duty_cycle);
+  printf("\033[%d;1H", CONSOLE_LINE_CAN_MSG);  //Positionne le curseur à la ligne %d, colonne 1
+  printf("CAN message: %s        ", h->can_rx.data);
   fflush(stdout);
 }
 
 void display_lcd (app_handle_t h)
 {
-  snprintf(h->lcd_row_table[LCD_ROW_1], LCD_ROW_CHAR_QTY, "Temperature %04u", (unsigned int)h->temperature);
-
+  snprintf(h->lcd_row_table[LCD_ROW_1], LCD_ROW_CHAR_QTY, "Temperature%4uD", (unsigned int)h->temperature);
   set_lcd_cursor(LCD_ROW_1, 0);
   send_lcd_string(h->lcd_row_table[LCD_ROW_1]);
+
+  snprintf(h->lcd_row_table[LCD_ROW_2], LCD_ROW_CHAR_QTY, "DutyCycle  %4u%%", (unsigned int)h->duty_cycle);
+  set_lcd_cursor(LCD_ROW_2, 0);
+  send_lcd_string(h->lcd_row_table[LCD_ROW_2]);
+}
+
+void app_can_init (app_handle_t h)
+{
+  HAL_StatusTypeDef status;
+  CAN_FilterTypeDef sFilterConfig;
+
+  sFilterConfig.FilterBank = 0;
+  sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+  sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
+
+  sFilterConfig.FilterIdHigh = 0x0000;
+  sFilterConfig.FilterIdLow = 0x0000;
+
+  sFilterConfig.FilterMaskIdHigh = 0x0000;
+  sFilterConfig.FilterMaskIdLow = 0x0000;
+
+  sFilterConfig.FilterFIFOAssignment = CAN_FILTER_FIFO0;
+
+  sFilterConfig.FilterActivation = ENABLE;
+
+  sFilterConfig.SlaveStartFilterBank = 14;
+
+  status = HAL_CAN_ConfigFilter(h->h_can, &sFilterConfig);
+  if (HAL_OK  != status)
+  {
+    uint32_t err = HAL_CAN_GetError(gh_app->h_can);
+    printf("\033[%d;1HHAL_CAN_ConfigFilter: 0x%08X", CONSOLE_LINE_CAN_CONFIG_FILTER_ERR, (unsigned int)err);
+    fflush(stdout);           // Force printf to send data even if character "line feed" (\n) was not detected.
+  }
+}
+
+void app_can_tx (app_handle_t h)
+{
+  static CAN_TxHeaderTypeDef TxHeader;
+  static uint8_t data[CAN_DATA_SIZE_MAX];
+  static uint16_t tx_ctr = 0;
+  snprintf((char*)data, sizeof(data), "0x%04X", ++tx_ctr);
+  uint32_t mailbox = HAL_CAN_GetTxMailboxesFreeLevel (h->h_can);
+  printf("\033[%d;1HHAL_CAN_GetTxMailboxesFreeLevel: 0x%u", CONSOLE_LINE_CAN_MAILBOX, (unsigned int)mailbox);
+
+  if (mailbox)
+  {
+    TxHeader.StdId = 0x123;
+    TxHeader.IDE = CAN_ID_STD;
+    TxHeader.RTR = CAN_RTR_DATA;
+    TxHeader.DLC = 8;
+    TxHeader.TransmitGlobalTime = DISABLE;
+
+    HAL_CAN_AddTxMessage(gh_app->h_can, &TxHeader, data, &mailbox);
+  }
+}
+
+uint32_t calculate_average_32 (uint32_t *p_data, size_t size)
+{
+  uint32_t average = 0;
+
+  for(int i = 0; i < size; i++)
+  {
+    average += p_data[i];
+  }
+
+  average = average / size;
+
+  return average;
+}
+
+uint16_t calculate_average_16 (uint16_t *p_data, size_t size)
+{
+  uint16_t average = 0;
+
+  for(int i = 0; i < size; i++)
+  {
+    average += p_data[i];
+  }
+
+  average = average / size;
+
+  return average;
+}
+
+uint32_t map(uint32_t x, uint32_t in_min, uint32_t in_max, uint32_t out_min, uint32_t out_max)
+{
+  uint32_t result = (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
+
+  return result;
+}
+
+uint16_t calculate_pwm_register_value (uint16_t duty_cycle, uint16_t step, uint16_t min, uint16_t max)
+{
+  uint16_t max_duty_cycle = max + step;
+
+  duty_cycle += step;
+
+  if (duty_cycle < min || duty_cycle >= max_duty_cycle)
+  {
+    duty_cycle = min;
+  }
+
+  return duty_cycle;
 }
 
 /*==============================================================================

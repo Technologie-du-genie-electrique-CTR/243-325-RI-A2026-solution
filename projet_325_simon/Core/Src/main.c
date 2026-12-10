@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "adc.h"
+#include "can.h"
 #include "dma.h"
 #include "i2c.h"
 #include "tim.h"
@@ -98,6 +99,8 @@ int main(void)
   MX_TIM2_Init();
   MX_USART2_UART_Init();
   MX_I2C1_Init();
+  MX_CAN1_Init();
+  MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
@@ -114,6 +117,9 @@ int main(void)
   config.h_adc = &hadc1;
   config.h_i2c = &hi2c1;
   config.h_tim = &htim2;
+  config.h_pwm = &htim3;
+  config.h_can = &hcan1;
+  config.pwm_ch = TIM_CHANNEL_2;
   config.la_a3.port     = LA_A3_GPIO_Port;
   config.la_a3.pin      = LA_A3_Pin;
   config.la_a3.state    = GPIO_PIN_RESET;
@@ -123,6 +129,10 @@ int main(void)
   config.la_a5.port     = LA_A5_GPIO_Port;
   config.la_a5.pin      = LA_A5_Pin;
   config.la_a5.state    = GPIO_PIN_RESET;
+  config.motor_in2.port = MOTOR_IN2_GPIO_Port;
+  config.motor_in2.pin  = MOTOR_IN2_Pin;
+  config.motor_in2.state= GPIO_PIN_RESET;
+
   app_init(&config);
   app_process_loop();
 

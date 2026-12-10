@@ -48,7 +48,8 @@
  = DEFINITIONS
  =================================================================================================*/
 
-#define TEMPERATURE_SENSOR_SAMPLE_QTY 10
+#define ADC_SAMPLE_QTY 10
+#define CAN_DATA_SIZE_MAX             8
 
 /*==============================================================================
  = TYPE DEFINITIONS
@@ -63,10 +64,34 @@ typedef struct app_config
   gpio_t la_a3;
   gpio_t la_a4;
   gpio_t la_a5;
+  gpio_t motor_in2;
   TIM_HandleTypeDef *h_tim;
+  TIM_HandleTypeDef *h_pwm;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
+  CAN_HandleTypeDef *h_can;
+  uint32_t pwm_ch;
 } app_config_t;
+
+/**
+ * @brief
+ * Structure pour la réception du message CAN.
+ */
+typedef struct
+{
+  uint32_t average;
+  uint16_t sample[ADC_SAMPLE_QTY];
+} adc_t;
+
+/**
+ * @brief
+ * Structure pour la réception du message CAN.
+ */
+typedef struct
+{
+  CAN_RxHeaderTypeDef header;
+  uint8_t data[CAN_DATA_SIZE_MAX];
+} can_rx_t;
 
 /**
  * @brief
@@ -77,13 +102,20 @@ typedef struct app_descriptor
   gpio_t la_a3;
   gpio_t la_a4;
   gpio_t la_a5;
+  gpio_t motor_in2;
   TIM_HandleTypeDef *h_tim;
+  TIM_HandleTypeDef *h_pwm;
   ADC_HandleTypeDef *h_adc;
   I2C_HandleTypeDef *h_i2c;
-  volatile bool_t b_adc_evt_flag;
-  uint16_t temperature_sensor_sample[TEMPERATURE_SENSOR_SAMPLE_QTY];
+  CAN_HandleTypeDef *h_can;
+  uint32_t pwm_ch;
   uint32_t temperature;
+  uint16_t duty_cycle;
+  adc_t adc;
+  can_rx_t can_rx;
   char lcd_row_table[LCD_ROW_QTY][LCD_ROW_CHAR_QTY];
+  volatile bool_t b_adc_evt_flag;
+  volatile bool_t b_display_evt_flag;
 } app_descriptor_t;
 
 /**
